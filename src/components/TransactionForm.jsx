@@ -1,64 +1,50 @@
 import { useState, useEffect } from 'react';
+import {
+  EXPENSE_CATEGORIES,
+  INCOME_CATEGORIES,
+  PAYMENT_METHODS,
+  getTodayDate,
+} from '../utils/format';
 
-const expenseCategories = [
-  'Food',
-  'Rent',
-  'Travel',
-  'Bills',
-  'Shopping',
-  'Health',
-  'Other',
-];
-
-const incomeCategories = ['Salary', 'Freelance', 'Bonus', 'Gift', 'Other'];
-const quickAmounts = [100, 500, 1000];
-
-function getTodayDate() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
+const QUICK_AMOUNTS = [100, 500, 1000, 2000];
 
 function TransactionForm({ onAdd, editingItem, onUpdate, onCancelEdit }) {
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [type, setType] = useState('expense');
-  const [category, setCategory] = useState('Food');
+  const [category, setCategory] = useState(EXPENSE_CATEGORIES[0]);
+  const [paymentMethod, setPaymentMethod] = useState('UPI');
   const [date, setDate] = useState(getTodayDate());
+  const [note, setNote] = useState('');
   const [error, setError] = useState('');
 
-  // fill the form when user clicks Edit on a transaction
   useEffect(() => {
     if (editingItem) {
       setTitle(editingItem.title);
       setAmount(String(editingItem.amount));
       setType(editingItem.type);
       setCategory(editingItem.category);
+      setPaymentMethod(editingItem.paymentMethod || 'UPI');
       setDate(editingItem.date);
+      setNote(editingItem.note || '');
       setError('');
     } else {
       setTitle('');
       setAmount('');
       setType('expense');
-      setCategory(expenseCategories[0]);
+      setCategory(EXPENSE_CATEGORIES[0]);
+      setPaymentMethod('UPI');
       setDate(getTodayDate());
+      setNote('');
       setError('');
     }
   }, [editingItem]);
 
-  const categoryList =
-    type === 'income' ? incomeCategories : expenseCategories;
+  const categoryList = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
 
   function handleTypeChange(newType) {
     setType(newType);
-    // reset category so it matches the selected type
-    if (newType === 'income') {
-      setCategory(incomeCategories[0]);
-    } else {
-      setCategory(expenseCategories[0]);
-    }
+    setCategory(newType === 'income' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0]);
   }
 
   function handleQuickAdd(value) {
@@ -86,52 +72,45 @@ function TransactionForm({ onAdd, editingItem, onUpdate, onCancelEdit }) {
       return;
     }
 
+    const payload = {
+      id: editingItem ? editingItem.id : Date.now(),
+      title: title.trim(),
+      amount: numericAmount,
+      type,
+      category,
+      paymentMethod,
+      date,
+      note: note.trim(),
+    };
+
     if (editingItem) {
-      const updatedTransaction = {
-        id: editingItem.id,
-        title: title.trim(),
-        amount: numericAmount,
-        type: type,
-        category: category,
-        date: date,
-      };
-      onUpdate(updatedTransaction);
+      onUpdate(payload);
       return;
     }
 
-    const newTransaction = {
-      id: Date.now(),
-      title: title.trim(),
-      amount: numericAmount,
-      type: type,
-      category: category,
-      date: date,
-    };
-
-    onAdd(newTransaction);
-
-    // clear input fields after adding
+    onAdd(payload);
     setTitle('');
     setAmount('');
+    setNote('');
     setError('');
   }
 
   return (
-    <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-5">
-      <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">
+    <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
+      <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-4">
         {editingItem ? 'Edit Transaction' : 'Add Transaction'}
       </h2>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {/* income / expense buttons */}
-        <div className="grid grid-cols-2 gap-2">
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        {/* Income / Expense toggle */}
+        <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
           <button
             type="button"
             onClick={() => handleTypeChange('expense')}
-            className={`py-2 rounded-md text-sm font-medium border cursor-pointer ${
+            className={`py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
               type === 'expense'
-                ? 'bg-red-50 dark:bg-red-950/50 border-red-400 dark:border-red-700 text-red-700 dark:text-red-400'
-                : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'
+                ? 'bg-rose-500 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
             }`}
           >
             Expense
@@ -139,10 +118,10 @@ function TransactionForm({ onAdd, editingItem, onUpdate, onCancelEdit }) {
           <button
             type="button"
             onClick={() => handleTypeChange('income')}
-            className={`py-2 rounded-md text-sm font-medium border cursor-pointer ${
+            className={`py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
               type === 'income'
-                ? 'bg-green-50 dark:bg-green-950/50 border-green-400 dark:border-green-700 text-green-700 dark:text-green-400'
-                : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'
+                ? 'bg-emerald-500 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
             }`}
           >
             Income
@@ -152,7 +131,7 @@ function TransactionForm({ onAdd, editingItem, onUpdate, onCancelEdit }) {
         <div>
           <label
             htmlFor="title"
-            className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1"
+            className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1"
           >
             Description
           </label>
@@ -162,14 +141,14 @@ function TransactionForm({ onAdd, editingItem, onUpdate, onCancelEdit }) {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="e.g. Lunch, Salary, Electricity bill"
-            className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
+            className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
           />
         </div>
 
         <div>
           <label
             htmlFor="amount"
-            className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1"
+            className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1"
           >
             Amount (₹)
           </label>
@@ -180,15 +159,15 @@ function TransactionForm({ onAdd, editingItem, onUpdate, onCancelEdit }) {
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             placeholder="Enter amount"
-            className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
+            className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
           />
-          <div className="flex gap-2 mt-2">
-            {quickAmounts.map((val) => (
+          <div className="flex flex-wrap gap-1.5 mt-2">
+            {QUICK_AMOUNTS.map((val) => (
               <button
                 key={val}
                 type="button"
                 onClick={() => handleQuickAdd(val)}
-                className="text-xs px-2.5 py-1 rounded border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-600 cursor-pointer"
+                className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-400 hover:text-blue-600 cursor-pointer"
               >
                 +₹{val}
               </button>
@@ -200,7 +179,7 @@ function TransactionForm({ onAdd, editingItem, onUpdate, onCancelEdit }) {
           <div>
             <label
               htmlFor="category"
-              className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1"
+              className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1"
             >
               Category
             </label>
@@ -208,7 +187,7 @@ function TransactionForm({ onAdd, editingItem, onUpdate, onCancelEdit }) {
               id="category"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
+              className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
             >
               {categoryList.map((cat) => (
                 <option key={cat} value={cat}>
@@ -220,27 +199,65 @@ function TransactionForm({ onAdd, editingItem, onUpdate, onCancelEdit }) {
 
           <div>
             <label
-              htmlFor="date"
-              className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1"
+              htmlFor="paymentMethod"
+              className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1"
             >
-              Date
+              Payment Method
             </label>
-            <input
-              id="date"
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
-            />
+            <select
+              id="paymentMethod"
+              value={paymentMethod}
+              onChange={(e) => setPaymentMethod(e.target.value)}
+              className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
+            >
+              {PAYMENT_METHODS.map((pm) => (
+                <option key={pm} value={pm}>
+                  {pm}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <div>
+          <label
+            htmlFor="date"
+            className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1"
+          >
+            Date
+          </label>
+          <input
+            id="date"
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
+          />
+        </div>
 
-        <div className="flex gap-2">
+        <div>
+          <label
+            htmlFor="note"
+            className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1"
+          >
+            Note (Optional)
+          </label>
+          <input
+            id="note"
+            type="text"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Add extra detail or reference..."
+            className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
+          />
+        </div>
+
+        {error && <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{error}</p>}
+
+        <div className="flex gap-2 pt-1">
           <button
             type="submit"
-            className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm py-2.5 rounded-md cursor-pointer"
+            className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm py-2.5 rounded-xl shadow-sm cursor-pointer transition-colors"
           >
             {editingItem
               ? 'Save Changes'
@@ -251,7 +268,7 @@ function TransactionForm({ onAdd, editingItem, onUpdate, onCancelEdit }) {
             <button
               type="button"
               onClick={onCancelEdit}
-              className="px-4 py-2.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 font-medium text-sm rounded-md cursor-pointer"
+              className="px-4 py-2.5 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold text-sm rounded-xl cursor-pointer"
             >
               Cancel
             </button>

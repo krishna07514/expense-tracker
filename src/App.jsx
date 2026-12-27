@@ -1,174 +1,187 @@
-import { useState, useEffect } from 'react';
-import AuthPage from './components/AuthPage';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import BalanceSummary from './components/BalanceSummary';
 import BudgetCard from './components/BudgetCard';
+import InsightsStrip from './components/InsightsStrip';
+import AnalyticsCharts from './components/AnalyticsCharts';
 import TransactionForm from './components/TransactionForm';
 import CategorySummary from './components/CategorySummary';
+import SavingsGoalsCard from './components/SavingsGoalsCard';
+import RecurringCard from './components/RecurringCard';
 import TransactionList from './components/TransactionList';
-import { formatMonth } from './utils/format';
+import {
+  DEFAULT_GOALS,
+  DEFAULT_RECURRING,
+  createDemoTransactions,
+  escapeCsvCell,
+  formatMonth,
+  getTodayDate,
+} from './utils/format';
 
-const CURRENT_USER_KEY = 'expense_tracker_current_user';
-const THEME_KEY = 'expense_tracker_theme';
+const STORAGE_KEYS = {
+  TRANSACTIONS: 'expense_tracker_transactions_v2',
+  BUDGET: 'expense_tracker_budget_v2',
+  GOALS: 'expense_tracker_goals_v2',
+  RECURRING: 'expense_tracker_recurring_v2',
+  THEME: 'expense_tracker_theme',
+};
 
-// starter entries shown only on first login of a new account
-const starterTransactions = [
-  {
-    id: 1,
-    title: 'Monthly Salary',
-    amount: 35000,
-    type: 'income',
-    category: 'Salary',
-    date: '2026-12-01',
-  },
-  {
-    id: 2,
-    title: 'Room Rent',
-    amount: 9500,
-    type: 'expense',
-    category: 'Rent',
-    date: '2026-12-05',
-  },
-  {
-    id: 3,
-    title: 'Grocery Shopping',
-    amount: 2450,
-    type: 'expense',
-    category: 'Food',
-    date: '2026-12-12',
-  },
-  {
-    id: 4,
-    title: 'Metro Card Recharge',
-    amount: 800,
-    type: 'expense',
-    category: 'Travel',
-    date: '2026-12-20',
-  },
-];
+function readStorage(key, fallbackFactory) {
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved !== null) return JSON.parse(saved);
+  } catch (err) {
+    console.log('Could not read saved data:', err);
+  }
+  return fallbackFactory();
+}
 
-function ExpenseTracker({ user, onLogout, darkMode, onToggleDarkMode }) {
-  // separate localStorage keys for each registered user
-  const storageKey = 'personal_expense_tracker_' + user.email;
-  const budgetKey = 'personal_expense_budget_' + user.email;
-
-  const [transactions, setTransactions] = useState(() => {
+function App() {
+  const [darkMode, setDarkMode] = useState(() => {
     try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved !== null) {
-        return JSON.parse(saved);
-      }
-    } catch (err) {
-      console.log('Could not read saved data:', err);
+      return localStorage.getItem(STORAGE_KEYS.THEME) === 'dark';
+    } catch {
+      return false;
     }
-    return starterTransactions;
   });
 
+  const [transactions, setTransactions] = useState(() =>
+    readStorage(STORAGE_KEYS.TRANSACTIONS, createDemoTransactions)
+  );
   const [budget, setBudget] = useState(() => {
     try {
-      const savedBudget = localStorage.getItem(budgetKey);
-      if (savedBudget !== null) {
-        return Number(savedBudget);
-      }
-    } catch (err) {
-      console.log('Could not read budget:', err);
+      const saved = localStorage.getItem(STORAGE_KEYS.BUDGET);
+      return saved !== null ? Number(saved) : 25000;
+    } catch {
+      return 25000;
     }
-    return 20000;
   });
+  const [goals, setGoals] = useState(() =>
+    readStorage(STORAGE_KEYS.GOALS, () => DEFAULT_GOALS)
+  );
+  const [recurring, setRecurring] = useState(() =>
+    readStorage(STORAGE_KEYS.RECURRING, () => DEFAULT_RECURRING)
+  );
 
   const [selectedMonth, setSelectedMonth] = useState('all');
   const [filterType, setFilterType] = useState('all');
   const [filterCategory, setFilterCategory] = useState('All');
+  const [filterPayment, setFilterPayment] = useState('All');
   const [searchText, setSearchText] = useState('');
   const [sortBy, setSortBy] = useState('newest');
   const [editingItem, setEditingItem] = useState(null);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState(null); // { message, actionLabel?, onAction? }
 
-  // save whenever transactions change
+  const importInputRef = useRef(null);
+
   useEffect(() => {
-    localStorage.setItem(storageKey, JSON.stringify(transactions));
-  }, [storageKey, transactions]);
+    document.documentElement.classList.toggle('dark', darkMode);
+    try {
+      localStorage.setItem(STORAGE_KEYS.THEME, darkMode ? 'dark' : 'light');
+    } catch {}
+  }, [darkMode]);
 
-  // save budget whenever it changes
   useEffect(() => {
-    localStorage.setItem(budgetKey, String(budget));
-  }, [budgetKey, budget]);
+    try {
+      localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(transactions));
+    } catch {}
+  }, [transactions]);
 
-  // auto hide toast message after 2.5 seconds
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.BUDGET, String(budget));
+    } catch {}
+  }, [budget]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.GOALS, JSON.stringify(goals));
+    } catch {}
+  }, [goals]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.RECURRING, JSON.stringify(recurring));
+    } catch {}
+  }, [recurring]);
+
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(''), 2500);
+    const ms = toast.actionLabel ? 5500 : 2600;
+    const timer = setTimeout(() => setToast(null), ms);
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // unique months (YYYY-MM) sorted newest first
-  const availableMonths = [];
-  for (let i = 0; i < transactions.length; i++) {
-    const month = transactions[i].date.slice(0, 7);
-    if (!availableMonths.includes(month)) {
-      availableMonths.push(month);
-    }
+  function showToast(message, actionLabel = null, onAction = null) {
+    setToast({ message, actionLabel, onAction });
   }
-  availableMonths.sort((a, b) => b.localeCompare(a));
 
-  // filter by selected month first so all cards stay in sync
-  const monthTransactions =
-    selectedMonth === 'all'
-      ? transactions
-      : transactions.filter(
-          (item) => item.date.slice(0, 7) === selectedMonth
-        );
+  // Unique months sorted newest first
+  const availableMonths = useMemo(() => {
+    const set = new Set();
+    transactions.forEach((t) => {
+      if (t.date) set.add(t.date.slice(0, 7));
+    });
+    return [...set].sort((a, b) => b.localeCompare(a));
+  }, [transactions]);
+
+  const monthTransactions = useMemo(() => {
+    if (selectedMonth === 'all') return transactions;
+    return transactions.filter((item) => item.date.slice(0, 7) === selectedMonth);
+  }, [transactions, selectedMonth]);
 
   const selectedMonthLabel =
     selectedMonth === 'all' ? 'All Months' : formatMonth(selectedMonth);
 
-  // calculate totals and counts for active month
-  const incomeList = monthTransactions.filter((item) => item.type === 'income');
-  const expenseList = monthTransactions.filter((item) => item.type === 'expense');
-  const totalIncome = incomeList.reduce((sum, item) => sum + item.amount, 0);
-  const totalExpense = expenseList.reduce((sum, item) => sum + item.amount, 0);
-  const balance = totalIncome - totalExpense;
+  const { incomeList, expenseList, totalIncome, totalExpense, balance } = useMemo(() => {
+    const inc = monthTransactions.filter((item) => item.type === 'income');
+    const exp = monthTransactions.filter((item) => item.type === 'expense');
+    const tInc = inc.reduce((sum, item) => sum + item.amount, 0);
+    const tExp = exp.reduce((sum, item) => sum + item.amount, 0);
+    return {
+      incomeList: inc,
+      expenseList: exp,
+      totalIncome: tInc,
+      totalExpense: tExp,
+      balance: tInc - tExp,
+    };
+  }, [monthTransactions]);
 
-  // unique categories for dropdown filter
-  const usedCategories = [];
-  for (let i = 0; i < monthTransactions.length; i++) {
-    const cat = monthTransactions[i].category;
-    if (!usedCategories.includes(cat)) {
-      usedCategories.push(cat);
-    }
-  }
+  const usedCategories = useMemo(() => {
+    const set = new Set();
+    monthTransactions.forEach((t) => set.add(t.category));
+    return [...set].sort();
+  }, [monthTransactions]);
 
-  // apply search, type, and category filters
-  const filteredTransactions = monthTransactions.filter((item) => {
-    const matchesType = filterType === 'all' || item.type === filterType;
-    const matchesCategory =
-      filterCategory === 'All' || item.category === filterCategory;
+  const sortedTransactions = useMemo(() => {
     const query = searchText.toLowerCase().trim();
-    const matchesSearch =
-      item.title.toLowerCase().includes(query) ||
-      item.category.toLowerCase().includes(query);
+    const filtered = monthTransactions.filter((item) => {
+      const matchesType = filterType === 'all' || item.type === filterType;
+      const matchesCategory = filterCategory === 'All' || item.category === filterCategory;
+      const matchesPayment =
+        filterPayment === 'All' || (item.paymentMethod || 'UPI') === filterPayment;
+      const matchesSearch =
+        !query ||
+        item.title.toLowerCase().includes(query) ||
+        item.category.toLowerCase().includes(query) ||
+        (item.paymentMethod || '').toLowerCase().includes(query) ||
+        (item.note || '').toLowerCase().includes(query);
 
-    return matchesType && matchesCategory && matchesSearch;
-  });
+      return matchesType && matchesCategory && matchesPayment && matchesSearch;
+    });
 
-  // sort filtered results
-  const sortedTransactions = [...filteredTransactions].sort((a, b) => {
-    if (sortBy === 'oldest') {
-      return a.date.localeCompare(b.date) || a.id - b.id;
-    }
-    if (sortBy === 'high') {
-      return b.amount - a.amount;
-    }
-    if (sortBy === 'low') {
-      return a.amount - b.amount;
-    }
-    // default: newest first
-    return b.date.localeCompare(a.date) || b.id - a.id;
-  });
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'oldest') return a.date.localeCompare(b.date) || a.id - b.id;
+      if (sortBy === 'high') return b.amount - a.amount;
+      if (sortBy === 'low') return a.amount - b.amount;
+      return b.date.localeCompare(a.date) || b.id - a.id;
+    });
+  }, [monthTransactions, filterType, filterCategory, filterPayment, searchText, sortBy]);
 
   const hasActiveFilters =
     searchText.trim() !== '' ||
     filterType !== 'all' ||
     filterCategory !== 'All' ||
+    filterPayment !== 'All' ||
     selectedMonth !== 'all' ||
     sortBy !== 'newest';
 
@@ -179,11 +192,7 @@ function ExpenseTracker({ user, onLogout, darkMode, onToggleDarkMode }) {
     ) {
       setSelectedMonth('all');
     }
-
-    if (
-      filterCategory !== 'All' &&
-      !updatedList.some((item) => item.category === filterCategory)
-    ) {
+    if (filterCategory !== 'All' && !updatedList.some((item) => item.category === filterCategory)) {
       setFilterCategory('All');
     }
   }
@@ -194,20 +203,24 @@ function ExpenseTracker({ user, onLogout, darkMode, onToggleDarkMode }) {
       newMonth === 'all'
         ? transactions
         : transactions.filter((item) => item.date.slice(0, 7) === newMonth);
-
-    if (
-      filterCategory !== 'All' &&
-      !itemsInMonth.some((item) => item.category === filterCategory)
-    ) {
+    if (filterCategory !== 'All' && !itemsInMonth.some((item) => item.category === filterCategory)) {
       setFilterCategory('All');
     }
   }
 
+  function handleSelectCategoryFromChart(category) {
+    if (category === 'All') {
+      setFilterCategory('All');
+      setFilterType('all');
+      return;
+    }
+    setFilterType('expense');
+    setFilterCategory(category);
+  }
+
   function handleAddTransaction(newTransaction) {
-    setTransactions([newTransaction, ...transactions]);
-    setToast(
-      newTransaction.type === 'income' ? 'Income added!' : 'Expense added!'
-    );
+    setTransactions((prev) => [newTransaction, ...prev]);
+    showToast(newTransaction.type === 'income' ? 'Income added!' : 'Expense added!');
   }
 
   function handleStartEdit(item) {
@@ -222,126 +235,267 @@ function ExpenseTracker({ user, onLogout, darkMode, onToggleDarkMode }) {
     setTransactions(updatedList);
     setEditingItem(null);
     resetMissingFilters(updatedList);
-    setToast('Transaction updated!');
+    showToast('Transaction updated!');
   }
 
   function handleDeleteTransaction(id) {
-    const ok = window.confirm('Delete this transaction?');
-    if (!ok) {
-      return;
-    }
-
+    const index = transactions.findIndex((item) => item.id === id);
+    if (index === -1) return;
+    const removed = transactions[index];
     const updated = transactions.filter((item) => item.id !== id);
     setTransactions(updated);
-
-    if (editingItem && editingItem.id === id) {
-      setEditingItem(null);
-    }
-
+    if (editingItem && editingItem.id === id) setEditingItem(null);
     resetMissingFilters(updated);
-    setToast('Transaction deleted.');
+
+    showToast(`Deleted "${removed.title}"`, 'Undo', () => {
+      setTransactions((prev) => {
+        const copy = [...prev];
+        copy.splice(Math.min(index, copy.length), 0, removed);
+        return copy;
+      });
+    });
   }
 
   function handleSaveBudget(newBudget) {
     setBudget(newBudget);
-    setToast(newBudget === 0 ? 'Budget removed.' : 'Budget updated!');
+    showToast(newBudget === 0 ? 'Budget removed.' : 'Monthly budget updated!');
   }
 
   function handleResetFilters() {
     setSearchText('');
     setFilterType('all');
     setFilterCategory('All');
+    setFilterPayment('All');
     setSelectedMonth('all');
     setSortBy('newest');
   }
 
   function handleClearAll() {
-    const ok = window.confirm('Delete all transactions? This cannot be undone.');
-    if (ok) {
-      setTransactions([]);
-      setEditingItem(null);
-      handleResetFilters();
-      setToast('All transactions cleared.');
-    }
+    if (transactions.length === 0) return;
+    const snapshot = [...transactions];
+    setTransactions([]);
+    setEditingItem(null);
+    handleResetFilters();
+    showToast('All transactions cleared.', 'Undo', () => {
+      setTransactions(snapshot);
+    });
   }
 
-  // download visible transactions as a simple CSV file
+  function handleLoadDemoData() {
+    setTransactions(createDemoTransactions());
+    setGoals(DEFAULT_GOALS);
+    setRecurring(DEFAULT_RECURRING);
+    setBudget(25000);
+    handleResetFilters();
+    showToast('Demo data loaded!');
+  }
+
+  // Recurring templates
+  function handleLogRecurring(template) {
+    const newTx = {
+      id: Date.now(),
+      title: template.title,
+      amount: template.amount,
+      type: template.type,
+      category: template.category,
+      paymentMethod: template.paymentMethod || 'UPI',
+      date: getTodayDate(),
+      note: 'Logged from recurring template',
+    };
+    setTransactions((prev) => [newTx, ...prev]);
+    showToast(`Logged ${template.title}!`);
+  }
+
+  function handleAddRecurring(template) {
+    setRecurring((prev) => [...prev, template]);
+    showToast('Template added!');
+  }
+
+  function handleDeleteRecurring(id) {
+    setRecurring((prev) => prev.filter((r) => r.id !== id));
+    showToast('Template removed.');
+  }
+
+  // Savings goals
+  function handleAddGoal(goal) {
+    setGoals((prev) => [goal, ...prev]);
+    showToast('Savings goal created!');
+  }
+
+  function handleContributeGoal(id, amount) {
+    setGoals((prev) =>
+      prev.map((g) => (g.id === id ? { ...g, saved: g.saved + amount } : g))
+    );
+    showToast(`Added ₹${amount} to goal!`);
+  }
+
+  function handleDeleteGoal(id) {
+    setGoals((prev) => prev.filter((g) => g.id !== id));
+    showToast('Goal removed.');
+  }
+
+  // CSV export (UTF-8 BOM for Excel + RFC 4180 escaping)
   function handleExportCsv() {
-    const header = ['Date', 'Description', 'Category', 'Type', 'Amount'];
+    const header = ['Date', 'Description', 'Category', 'Payment Method', 'Type', 'Amount', 'Note'];
     const rows = sortedTransactions.map((item) => [
       item.date,
-      `"${item.title.replace(/"/g, '""')}"`,
-      item.category,
+      escapeCsvCell(item.title),
+      escapeCsvCell(item.category),
+      escapeCsvCell(item.paymentMethod || 'UPI'),
       item.type,
       item.amount,
+      escapeCsvCell(item.note || ''),
     ]);
 
     const csvLines = [header.join(','), ...rows.map((row) => row.join(','))];
-    const blob = new Blob([csvLines.join('\n')], {
+    const blob = new Blob([`\uFEFF${csvLines.join('\r\n')}`], {
       type: 'text/csv;charset=utf-8;',
     });
-
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'expenses.csv';
+    link.download = `spendwise-expenses-${getTodayDate()}.csv`;
     link.click();
     URL.revokeObjectURL(url);
-    setToast('CSV downloaded!');
+    showToast('CSV exported!');
+  }
+
+  // JSON Backup & Restore
+  function handleExportJson() {
+    const payload = {
+      app: 'SpendWise Expense Tracker',
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      budget,
+      transactions,
+      goals,
+      recurring,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `spendwise-backup-${getTodayDate()}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    showToast('JSON backup saved!');
+  }
+
+  function handleImportJson(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        if (Array.isArray(parsed.transactions)) {
+          setTransactions(parsed.transactions);
+        } else if (Array.isArray(parsed)) {
+          setTransactions(parsed);
+        } else {
+          showToast('Invalid JSON backup file.');
+          return;
+        }
+        if (typeof parsed.budget === 'number') setBudget(parsed.budget);
+        if (Array.isArray(parsed.goals)) setGoals(parsed.goals);
+        if (Array.isArray(parsed.recurring)) setRecurring(parsed.recurring);
+        handleResetFilters();
+        showToast('Backup restored successfully!');
+      } catch {
+        showToast('Could not read JSON file.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
   }
 
   return (
-    <div className="min-h-screen py-8 px-4">
-      <div className="max-w-5xl mx-auto">
-        {/* simple toast notification */}
+    <div className="min-h-screen py-6 sm:py-8 px-4">
+      <div className="max-w-6xl mx-auto">
+        {/* Toast notification with optional Undo */}
         {toast && (
-          <div className="fixed bottom-5 right-5 z-50 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-sm px-4 py-2 rounded-md shadow">
-            {toast}
+          <div className="fixed bottom-5 right-5 z-50 flex items-center gap-3 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-sm font-medium px-4 py-2.5 rounded-xl shadow-xl">
+            <span>{toast.message}</span>
+            {toast.actionLabel && toast.onAction && (
+              <button
+                type="button"
+                onClick={() => {
+                  toast.onAction();
+                  setToast(null);
+                }}
+                className="text-xs font-bold px-2.5 py-1 rounded-lg bg-blue-500 text-white hover:bg-blue-400 cursor-pointer"
+              >
+                {toast.actionLabel}
+              </button>
+            )}
           </div>
         )}
 
-        {/* top header */}
-        <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-              Personal Expense Tracker
-            </h1>
-            <p className="text-sm text-gray-600 dark:text-gray-400">
-              Welcome,{' '}
-              <span className="font-medium text-gray-800 dark:text-gray-200">
-                {user.name}
-              </span>
-            </p>
+        {/* Header */}
+        <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center font-extrabold text-lg shadow-sm">
+              ₹
+            </div>
+            <div>
+              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                SpendWise — Expense Tracker
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                Track income, expenses, budgets, analytics &amp; savings goals locally
+              </p>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={onToggleDarkMode}
-              className="text-sm text-gray-700 dark:text-gray-200 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 px-3 py-1.5 rounded-md cursor-pointer"
+              onClick={handleExportJson}
+              className="text-xs font-semibold text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-1.5 rounded-lg cursor-pointer"
             >
-              {darkMode ? 'Light' : 'Dark'}
+              Backup JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              className="text-xs font-semibold text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-1.5 rounded-lg cursor-pointer"
+            >
+              Import
+            </button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleImportJson}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={handleLoadDemoData}
+              className="text-xs font-semibold text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 px-3 py-1.5 rounded-lg cursor-pointer"
+            >
+              Demo Data
             </button>
             {transactions.length > 0 && (
               <button
                 type="button"
                 onClick={handleClearAll}
-                className="text-sm text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800 bg-white dark:bg-gray-800 hover:bg-red-50 dark:hover:bg-red-950/40 px-3 py-1.5 rounded-md cursor-pointer"
+                className="text-xs font-semibold text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900 bg-white dark:bg-slate-900 hover:bg-rose-50 dark:hover:bg-rose-950/40 px-3 py-1.5 rounded-lg cursor-pointer"
               >
                 Clear All
               </button>
             )}
             <button
               type="button"
-              onClick={onLogout}
-              className="text-sm text-gray-700 dark:text-gray-200 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 px-3 py-1.5 rounded-md cursor-pointer"
+              onClick={() => setDarkMode((prev) => !prev)}
+              className="text-xs font-semibold text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-1.5 rounded-lg cursor-pointer"
             >
-              Logout
+              {darkMode ? 'Light' : 'Dark'}
             </button>
           </div>
         </header>
 
-        {/* balance, income, expense cards */}
+        {/* Top Summary Cards */}
         <BalanceSummary
           balance={balance}
           totalIncome={totalIncome}
@@ -350,7 +504,10 @@ function ExpenseTracker({ user, onLogout, darkMode, onToggleDarkMode }) {
           expenseCount={expenseList.length}
         />
 
-        {/* monthly budget tracker */}
+        {/* Quick Insights Strip */}
+        <InsightsStrip transactions={monthTransactions} totalExpense={totalExpense} />
+
+        {/* Monthly Budget Bar */}
         <BudgetCard
           budget={budget}
           onSaveBudget={handleSaveBudget}
@@ -358,22 +515,38 @@ function ExpenseTracker({ user, onLogout, darkMode, onToggleDarkMode }) {
           selectedMonthLabel={selectedMonthLabel}
         />
 
-        {/* main two-column layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-6">
-          <div className="lg:col-span-5 space-y-6">
+        {/* Interactive SVG Analytics Charts */}
+        <AnalyticsCharts
+          monthTransactions={monthTransactions}
+          allTransactions={transactions}
+          totalExpense={totalExpense}
+          onSelectCategory={handleSelectCategoryFromChart}
+        />
+
+        {/* Main Workspace Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mt-5">
+          <div className="lg:col-span-5 space-y-5">
             <TransactionForm
               onAdd={handleAddTransaction}
               editingItem={editingItem}
               onUpdate={handleUpdateTransaction}
               onCancelEdit={() => setEditingItem(null)}
             />
-            <CategorySummary
-              transactions={monthTransactions}
-              totalExpense={totalExpense}
+            <RecurringCard
+              recurring={recurring}
+              onLogRecurring={handleLogRecurring}
+              onAddRecurring={handleAddRecurring}
+              onDeleteRecurring={handleDeleteRecurring}
+            />
+            <SavingsGoalsCard
+              goals={goals}
+              onAddGoal={handleAddGoal}
+              onContribute={handleContributeGoal}
+              onDeleteGoal={handleDeleteGoal}
             />
           </div>
 
-          <div className="lg:col-span-7">
+          <div className="lg:col-span-7 space-y-5">
             <TransactionList
               transactions={sortedTransactions}
               totalCount={transactions.length}
@@ -386,6 +559,8 @@ function ExpenseTracker({ user, onLogout, darkMode, onToggleDarkMode }) {
               onFilterTypeChange={setFilterType}
               filterCategory={filterCategory}
               onFilterCategoryChange={setFilterCategory}
+              filterPayment={filterPayment}
+              onFilterPaymentChange={setFilterPayment}
               categories={usedCategories}
               selectedMonth={selectedMonth}
               onMonthChange={handleMonthChange}
@@ -396,71 +571,20 @@ function ExpenseTracker({ user, onLogout, darkMode, onToggleDarkMode }) {
               onResetFilters={handleResetFilters}
               onExportCsv={handleExportCsv}
             />
+            <CategorySummary
+              transactions={monthTransactions}
+              totalExpense={totalExpense}
+              activeCategory={filterCategory}
+              onSelectCategory={handleSelectCategoryFromChart}
+            />
           </div>
         </div>
 
-        <footer className="text-center text-xs text-gray-500 dark:text-gray-400 mt-8">
-          Signed in as {user.email} • Data saved locally in your browser
-          (localStorage).
+        <footer className="text-center text-xs text-slate-500 dark:text-slate-400 mt-10 pb-2">
+          SpendWise — Built with HTML, CSS, Tailwind CSS, JavaScript &amp; React · All data is saved privately in your browser (localStorage).
         </footer>
       </div>
     </div>
-  );
-}
-
-function App() {
-  const [darkMode, setDarkMode] = useState(() => {
-    return localStorage.getItem(THEME_KEY) === 'dark';
-  });
-
-  const [currentUser, setCurrentUser] = useState(() => {
-    try {
-      const savedUser = localStorage.getItem(CURRENT_USER_KEY);
-      return savedUser ? JSON.parse(savedUser) : null;
-    } catch (err) {
-      console.log('Could not read current user:', err);
-      return null;
-    }
-  });
-
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', darkMode);
-    localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light');
-  }, [darkMode]);
-
-  function handleToggleDarkMode() {
-    setDarkMode(!darkMode);
-  }
-
-  function handleLogin(user) {
-    localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(user));
-    setCurrentUser(user);
-  }
-
-  function handleLogout() {
-    localStorage.removeItem(CURRENT_USER_KEY);
-    setCurrentUser(null);
-  }
-
-  if (!currentUser) {
-    return (
-      <AuthPage
-        onLogin={handleLogin}
-        darkMode={darkMode}
-        onToggleDarkMode={handleToggleDarkMode}
-      />
-    );
-  }
-
-  // key makes sure fresh state loads whenever a different user logs in
-  return (
-    <ExpenseTracker
-      key={currentUser.email}
-      user={currentUser}
-      onLogout={handleLogout}
-      darkMode={darkMode}
-      onToggleDarkMode={handleToggleDarkMode}
-    />
   );
 }
 
