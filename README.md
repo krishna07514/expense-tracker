@@ -1,5 +1,7 @@
 # Personal Expense Tracker
 
+**[Live Demo](https://expense-tracker-krishna-d67b.vercel.app)**
+
 A simple expense tracker built with React, Tailwind CSS, and browser localStorage. I made this to practice React basics like state, props, forms, filtering, and localStorage without using a backend.
 
 ## Features
